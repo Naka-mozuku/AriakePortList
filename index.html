@@ -101,7 +101,7 @@ tr:nth-child(even){
 
 <thead>
 <tr>
-    <th>順位</th>
+    <th></th>
     <th>ポート名</th>
     <th>利用可能台数</th>
 </tr>
@@ -129,6 +129,9 @@ const STATION_STATUS_URL =
 
 /* 対象エリア判定 */
 
+const BASE_LAT = 35.63097;
+const BASE_LON = 139.79318;
+
 function coverage(lat, lon){
 
     if(
@@ -150,6 +153,42 @@ function coverage(lat, lon){
     }
 
     return false;
+}
+
+/* 距離測定 */
+
+function getDistance(lat1, lon1, lat2, lon2){
+
+    const R = 6371e3;
+
+    const rad = deg =>
+        deg * Math.PI / 180;
+
+    const φ1 = rad(lat1);
+    const φ2 = rad(lat2);
+
+    const Δφ = rad(lat2 - lat1);
+    const Δλ = rad(lon2 - lon1);
+
+    const a =
+        Math.sin(Δφ/2) *
+        Math.sin(Δφ/2)
+        +
+        Math.cos(φ1) *
+        Math.cos(φ2)
+        *
+        Math.sin(Δλ/2)
+        *
+        Math.sin(Δλ/2);
+
+    const c =
+        2 *
+        Math.atan2(
+            Math.sqrt(a),
+            Math.sqrt(1-a)
+        );
+
+    return R * c;
 }
 
 /* ランキング取得 */
@@ -206,7 +245,14 @@ async function loadRanking(){
                         info?.lon,
 
                     bikes :
-                        st.num_bikes_available || 0
+                        st.num_bikes_available || 0,
+		
+		    distance : getDistance(
+			BASE_LAT,
+			BASE_LON,
+			info?.lat,
+			info?.lon
+		    )
                 };
 
             })
@@ -217,7 +263,8 @@ async function loadRanking(){
                 coverage(
                     st.lat,
                     st.lon
-                )
+                ) &&
+		!st.name.includes("ビッグサイト")
             );
 
         const totalBikes =
@@ -235,7 +282,7 @@ async function loadRanking(){
         const ranking =
             areaStations.sort(
                 (a,b)=>
-                    b.bikes-a.bikes
+                    a.distance - b.distance
             );
 
         document.getElementById(
