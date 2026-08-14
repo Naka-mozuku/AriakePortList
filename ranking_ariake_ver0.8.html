@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>ドコモ・バイクシェア 有明エリアランキング</title>
+
+<style>
+body{
+    font-family:"Yu Gothic",sans-serif;
+    background:#f5f5f5;
+    margin:0;
+    padding:20px;
+}
+
+.container{
+    max-width:1100px;
+    margin:auto;
+}
+
+h1{
+    text-align:center;
+    color:#d91f26;
+}
+
+.info{
+    text-align:center;
+    margin-bottom:20px;
+    color:#666;
+    line-height:1.8;
+}
+
+.total{
+    font-size:1.3em;
+    color:#d91f26;
+    font-weight:bold;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    background:#fff;
+    box-shadow:0 2px 10px rgba(0,0,0,0.08);
+}
+
+th{
+    background:#d91f26;
+    color:white;
+    padding:12px;
+    text-align:center;
+}
+
+td{
+    padding:12px;
+    border-bottom:1px solid #eee;
+}
+
+tr:nth-child(even){
+    background:#fafafa;
+}
+
+.rank{
+    width:80px;
+    text-align:center;
+    font-weight:bold;
+}
+
+.bikes{
+    width:120px;
+    text-align:right;
+    font-weight:bold;
+}
+
+.loading{
+    text-align:center;
+}
+
+.zero-bike{
+    background:#e0e0e0 !important;
+    color:#777;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>🚲 ドコモ・バイクシェア 有明エリアランキング</h1>
+
+<div class="info">
+最終更新：
+<span id="updated">---</span>
+<br>
+対象エリア総台数：
+<span id="totalBikes" class="total">---</span> 台
+</div>
+
+<table>
+
+<thead>
+<tr>
+    <th>順位</th>
+    <th>ポート名</th>
+    <th>利用可能台数</th>
+</tr>
+</thead>
+
+<tbody id="ranking">
+<tr>
+    <td colspan="3" class="loading">
+        読み込み中...
+    </td>
+</tr>
+</tbody>
+
+</table>
+
+</div>
+
+<script>
+
+const STATION_INFO_URL =
+"https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/station_information.json";
+
+const STATION_STATUS_URL =
+"https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/station_status.json";
+
+/* 対象エリア判定 */
+
+function coverage(lat, lon){
+
+    if(
+        35.62705 < lat &&
+        lat < 35.64383 &&
+        139.78184 < lon &&
+        lon < 139.79506
+    ){
+        return true;
+    }
+
+    if(
+        35.63628 < lat &&
+        lat < 35.63865 &&
+        139.77887 < lon &&
+        lon < 139.78187
+    ){
+        return true;
+    }
+
+    return false;
+}
+
+/* ランキング取得 */
+
+async function loadRanking(){
+
+    try{
+
+        const [infoRes,statusRes] =
+            await Promise.all([
+                fetch(STATION_INFO_URL),
+                fetch(STATION_STATUS_URL)
+            ]);
+
+        const infoJson =
+            await infoRes.json();
+
+        const statusJson =
+            await statusRes.json();
+
+        const stationMap = {};
+
+        infoJson.data.stations.forEach(st => {
+
+            stationMap[st.station_id] = {
+                name : st.name,
+                lat  : st.lat,
+                lon  : st.lon
+            };
+
+        });
+
+        const areaStations =
+
+            statusJson.data.stations
+
+            .map(st => {
+
+                const info =
+                    stationMap[st.station_id];
+
+                return {
+                    stationId :
+                        st.station_id,
+
+                    name :
+                        info?.name ||
+                        st.station_id,
+
+                    lat :
+                        info?.lat,
+
+                    lon :
+                        info?.lon,
+
+                    bikes :
+                        st.num_bikes_available || 0
+                };
+
+            })
+
+            .filter(st =>
+                st.lat &&
+                st.lon &&
+                coverage(
+                    st.lat,
+                    st.lon
+                )
+            );
+
+        const totalBikes =
+            areaStations.reduce(
+                (sum,st)=>
+                    sum + st.bikes,
+                0
+            );
+
+        document.getElementById(
+            "totalBikes"
+        ).textContent =
+            totalBikes;
+
+        const ranking =
+            areaStations.sort(
+                (a,b)=>
+                    b.bikes-a.bikes
+            );
+
+        document.getElementById(
+            "ranking"
+        ).innerHTML =
+
+            ranking.map(
+                (row,index)=>`
+
+<tr class="${
+    row.bikes === 0
+        ? "zero-bike"
+        : ""
+}">
+
+<td class="rank">
+${index + 1}
+</td>
+
+<td>
+    <strong>
+        ${row.name}
+    </strong>
+</td>
+
+<td class="bikes">
+${row.bikes} 台
+</td>
+
+</tr>
+
+`
+            ).join("");
+
+        document.getElementById(
+            "updated"
+        ).textContent =
+            new Date()
+            .toLocaleString(
+                "ja-JP"
+            );
+
+    }
+    catch(error){
+
+        console.error(error);
+
+        document.getElementById(
+            "ranking"
+        ).innerHTML =
+
+        `
+        <tr>
+            <td colspan="3">
+                データ取得失敗
+            </td>
+        </tr>
+        `;
+    }
+}
+
+/* 定期更新 */
+
+function startMinuteRefresh(){
+
+    const now = new Date();
+
+    const waitMs =
+        (60 - now.getSeconds()) * 1000
+        - now.getMilliseconds();
+
+    setTimeout(() => {
+
+        loadRanking();
+
+        setInterval(
+            loadRanking,
+            60000
+        );
+
+    }, waitMs);
+
+}
+
+loadRanking();
+startMinuteRefresh();
+
+</script>
+
+</body>
+</html>
