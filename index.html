@@ -20,6 +20,11 @@ body{
     padding:20px;
 }
 
+/* 期間外は直近記録まわりの要素をまとめて非表示にする */
+body.snapshot-disabled .snapshot-only{
+    display:none;
+}
+
 .container{
     max-width:1100px;
     margin:auto;
@@ -242,6 +247,11 @@ tbody tr:hover{
     white-space:nowrap;
 }
 
+body.snapshot-disabled .rank,
+body.snapshot-disabled .bikes{
+    width:80px;
+}
+
 .snapshot-col{
     width:110px;
     text-align:right;
@@ -268,6 +278,14 @@ tbody tr:hover{
 
     .bikes{
         width:64px;
+    }
+
+    body.snapshot-disabled .rank{
+        width:44px;
+    }
+
+    body.snapshot-disabled .bikes{
+        width:76px;
     }
 
     .snapshot-col{
@@ -306,22 +324,16 @@ tbody tr:hover{
 </style>
 </head>
 
-<body>
+<body class="snapshot-disabled">
 
 <div class="container">
 
 <h1>🚲 バイクシェア 有明エリア台数</h1>
 
 <div class="info">
-最終更新（データ基準）：
-<span id="updated">---</span>
-<br>
-直近記録（0分・30分目安）：
-<span id="snapshotUpdated">---</span>
-<br>
-総台数：
-<span id="totalBikes" class="total">---</span> 台
-<span id="totalDiff" class="total-diff"></span>
+    <div>最終更新（データ基準）：<span id="updated">---</span></div>
+    <div class="snapshot-only">直近記録（0分・30分目安）：<span id="snapshotUpdated">---</span></div>
+    <div>総台数：<span id="totalBikes" class="total">---</span> 台<span id="totalDiff" class="total-diff snapshot-only"></span></div>
 </div>
 
 <div id="errorMsg" class="error-msg" hidden></div>
@@ -344,13 +356,13 @@ tbody tr:hover{
     <th></th>
     <th>ポート名</th>
     <th>現在</th>
-    <th>直近 (差)</th>
+    <th class="snapshot-col snapshot-only">直近 (差)</th>
 </tr>
 </thead>
 
 <tbody id="ranking">
 <tr>
-    <td colspan="4" class="loading">
+    <td colspan="3" class="loading">
         読み込み中...
     </td>
 </tr>
@@ -380,6 +392,30 @@ const STATION_STATUS_URL =
 
 const SNAPSHOT_URL = "./data/snapshot.json";
 const SNAPSHOT_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+/* 直近記録を表示する期間（日本時間 +09:00 で指定 / fetch-snapshot.mjs 側とも揃える） */
+
+const ACTIVE_START = "2026-12-28T00:00:00+09:00";
+const ACTIVE_END   = "2026-12-31T23:59:59.999+09:00";
+
+const ACTIVE_START_MS = Date.parse(ACTIVE_START);
+const ACTIVE_END_MS = Date.parse(ACTIVE_END);
+
+function isWithinActivePeriod(now = new Date()){
+    const nowMs = now.getTime();
+    return nowMs >= ACTIVE_START_MS && nowMs <= ACTIVE_END_MS;
+}
+
+function syncSnapshotVisibility(active){
+    document.body.classList.toggle("snapshot-disabled", !active);
+    const statusCell = document.querySelector("#ranking .loading");
+    if(statusCell){
+        statusCell.colSpan = active ? 4 : 3;
+    }
+}
+
+/* 初回描画前に期間判定を反映（画面のチラつき防止） */
+syncSnapshotVisibility(isWithinActivePeriod());
 
 /* 非表示にするポートの station_id（fetch-snapshot.mjs 側とも揃える） */
 
@@ -752,10 +788,20 @@ async function loadRanking(){
 
     isFetching = true;
     const errorEl = document.getElementById("errorMsg");
+    const snapshotActive = isWithinActivePeriod();
+    syncSnapshotVisibility(snapshotActive);
+
+    if(!snapshotActive){
+        snapshotData = null;
+        lastSnapshotFetchAt = 0;
+    }
 
     try{
 
-        const initTasks = [loadSnapshotIfNeeded()];
+        const initTasks = [];
+        if(snapshotActive){
+            initTasks.push(loadSnapshotIfNeeded());
+        }
         if(areaStationMap === null){
             initTasks.push(loadStationInfo());
         }
@@ -771,11 +817,12 @@ async function loadRanking(){
             throw new Error("station_status の形式が不正です");
         }
 
-        const snapshotBikesMap = snapshotData?.bikes ?? null;
-        const snapshotRefTime =
-            snapshotData?.last_updated ?? snapshotData?.fetched_at ?? null;
-        const snapshotDateTimeText = formatDateTimeJst(snapshotRefTime);
-        const snapshotTimeText = formatTimeOnlyJst(snapshotRefTime);
+        const snapshotBikesMap = snapshotActive ? (snapshotData?.bikes ?? null) : null;
+        const snapshotRefTime = snapshotActive
+            ? (snapshotData?.last_updated ?? snapshotData?.fetched_at ?? null)
+            : null;
+        const snapshotDateTimeText = snapshotActive ? formatDateTimeJst(snapshotRefTime) : null;
+        const snapshotTimeText = snapshotActive ? formatTimeOnlyJst(snapshotRefTime) : null;
 
         const areaStations = statusJson.data.stations
             .filter(st =>
@@ -813,33 +860,37 @@ async function loadRanking(){
 
         document.getElementById("totalBikes").textContent = totalBikes;
 
-        // 直近記録の表示と総台数の差（比較可能な全ポートが揃うとき表示）
+        // 直近記録の表示と総台数の差
         const snapshotUpdatedEl = document.getElementById("snapshotUpdated");
         const totalDiffEl = document.getElementById("totalDiff");
 
-        if(snapshotDateTimeText){
-            snapshotUpdatedEl.textContent = `${snapshotDateTimeText} 時点`;
-        }else{
-            snapshotUpdatedEl.textContent = "未取得";
-        }
+        if(snapshotActive){
+            snapshotUpdatedEl.textContent = snapshotDateTimeText
+                ? `${snapshotDateTimeText} 時点`
+                : "未取得";
 
-        const comparableStations = areaStations.filter(
-            st => typeof st.snapshotBikes === "number"
-        );
-
-        if(
-            areaStations.length > 0 &&
-            comparableStations.length === areaStations.length
-        ){
-            const prevTotal = comparableStations.reduce(
-                (sum, st) => sum + st.snapshotBikes,
-                0
+            const comparableStations = areaStations.filter(
+                st => typeof st.snapshotBikes === "number"
             );
-            const totalDiff = totalBikes - prevTotal;
-            totalDiffEl.className = `total-diff ${getDiffClass(totalDiff)}`;
-            totalDiffEl.textContent = `(直近比 ${formatDiffText(totalDiff)})`;
+
+            if(
+                areaStations.length > 0 &&
+                comparableStations.length === areaStations.length
+            ){
+                const prevTotal = comparableStations.reduce(
+                    (sum, st) => sum + st.snapshotBikes,
+                    0
+                );
+                const totalDiff = totalBikes - prevTotal;
+                totalDiffEl.className = `total-diff snapshot-only ${getDiffClass(totalDiff)}`;
+                totalDiffEl.textContent = `(直近比 ${formatDiffText(totalDiff)})`;
+            }else{
+                totalDiffEl.className = "total-diff snapshot-only";
+                totalDiffEl.textContent = "";
+            }
         }else{
-            totalDiffEl.className = "total-diff";
+            snapshotUpdatedEl.textContent = "---";
+            totalDiffEl.className = "total-diff snapshot-only";
             totalDiffEl.textContent = "";
         }
 
@@ -872,8 +923,8 @@ async function loadRanking(){
             bikesTd.textContent = `${row.bikes} 台`;
 
             const snapTd = document.createElement("td");
-            snapTd.className = "snapshot-col";
-            if(typeof row.snapshotBikes === "number"){
+            snapTd.className = "snapshot-col snapshot-only";
+            if(snapshotActive && typeof row.snapshotBikes === "number"){
                 const diff = row.bikes - row.snapshotBikes;
                 snapTd.append(`${row.snapshotBikes} 台`);
 
@@ -927,7 +978,7 @@ async function loadRanking(){
         if(markerMap.size === 0){
             document.getElementById("ranking").innerHTML = `
                 <tr>
-                    <td colspan="4" class="loading">
+                    <td colspan="${snapshotActive ? 4 : 3}" class="loading">
                         データ取得失敗
                     </td>
                 </tr>
