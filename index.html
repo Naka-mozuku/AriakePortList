@@ -6,9 +6,15 @@
 
 <title>ドコモ・バイクシェア 有明エリア台数</title>
 
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
 <style>
+*{
+    box-sizing:border-box;
+}
+
 body{
-    font-family:"Yu Gothic",sans-serif;
+    font-family:"Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif;
     background:#f5f5f5;
     margin:0;
     padding:20px;
@@ -22,13 +28,15 @@ body{
 h1{
     text-align:center;
     color:#d91f26;
+    margin-top:0;
 }
 
 .info{
     text-align:center;
-    margin-bottom:20px;
+    margin-bottom:16px;
     color:#666;
-    line-height:1.8;
+    line-height:1.9;
+    font-size:0.95em;
 }
 
 .total{
@@ -37,22 +45,174 @@ h1{
     font-weight:bold;
 }
 
+.total-diff{
+    margin-left:6px;
+    font-size:0.95em;
+}
+
+.diff-plus{
+    color:#15803d;
+    font-weight:bold;
+}
+
+.diff-minus{
+    color:#b91c1c;
+    font-weight:bold;
+}
+
+.diff-zero{
+    color:#666;
+    font-weight:bold;
+}
+
+.error-msg{
+    background:#fff3cd;
+    color:#664d03;
+    border:1px solid #ffecb5;
+    border-radius:6px;
+    padding:10px 14px;
+    margin-bottom:14px;
+    font-size:0.9em;
+    text-align:center;
+}
+
+.map-card{
+    background:#fff;
+    padding:12px;
+    margin-bottom:20px;
+    border-radius:8px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.08);
+}
+
+#map{
+    width:100%;
+    height:420px;
+    border-radius:6px;
+    background:#e9ecef;
+    font-family:"Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif;
+}
+
+@media (max-width:600px){
+    body{
+        padding:12px;
+    }
+
+    #map{
+        height:340px;
+    }
+}
+
+.map-legend{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:16px;
+    margin-top:10px;
+    font-size:0.85em;
+    color:#555;
+}
+
+.legend-item{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+}
+
+.legend-dot{
+    width:14px;
+    height:14px;
+    border-radius:50%;
+    border:2px solid #fff;
+    box-shadow:0 1px 3px rgba(0,0,0,0.25);
+}
+
+.bike-pin-wrapper{
+    background:transparent;
+    border:none;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+}
+
+.bike-pin{
+    min-width:30px;
+    height:30px;
+    padding:0 7px;
+    border-radius:15px;
+    border:2px solid #fff;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:13px;
+    font-weight:bold;
+    color:#fff;
+    line-height:1;
+    box-shadow:0 2px 6px rgba(0,0,0,0.3);
+}
+
+.pin-high{
+    background:#1e40af;
+}
+
+.pin-mid-high{
+    background:#38bdf8;
+    color:#0f172a;
+}
+
+.pin-mid{
+    background:#e67e22;
+}
+
+.pin-low{
+    background:#d91f26;
+}
+
+.pin-zero{
+    background:#8c8c8c;
+}
+
+.popup-content{
+    min-width:170px;
+    line-height:1.65;
+    font-family:"Yu Gothic","Hiragino Kaku Gothic ProN",sans-serif;
+}
+
+.popup-title{
+    font-weight:bold;
+    margin-bottom:4px;
+    color:#222;
+}
+
+.popup-stats{
+    font-size:0.95em;
+    color:#444;
+}
+
+.popup-snapshot{
+    font-size:0.88em;
+    color:#555;
+    margin-top:2px;
+}
+
 table{
     width:100%;
     border-collapse:collapse;
     background:#fff;
     box-shadow:0 2px 10px rgba(0,0,0,0.08);
+    border-radius:8px;
+    overflow:hidden;
 }
 
 th{
     background:#d91f26;
     color:white;
-    padding:12px;
+    padding:12px 10px;
     text-align:center;
+    white-space:nowrap;
 }
 
 td{
-    padding:12px;
+    padding:12px 10px;
     border-bottom:1px solid #eee;
 }
 
@@ -60,25 +220,74 @@ tr:nth-child(even){
     background:#fafafa;
 }
 
+tbody tr{
+    cursor:pointer;
+    transition:background-color 0.15s ease;
+}
+
+tbody tr:hover{
+    background:#fff0f0;
+}
+
 .rank{
-    width:80px;
+    width:56px;
     text-align:center;
     font-weight:bold;
 }
 
 .bikes{
-    width:80px;
+    width:82px;
     text-align:right;
     font-weight:bold;
+    white-space:nowrap;
+}
+
+.snapshot-col{
+    width:110px;
+    text-align:right;
+    white-space:nowrap;
+    font-size:0.9em;
+    color:#555;
+}
+
+.snapshot-diff{
+    display:block;
+    font-size:0.85em;
+    margin-top:2px;
+}
+
+@media (max-width:600px){
+    th, td{
+        padding:10px 7px;
+        font-size:0.9em;
+    }
+
+    .rank{
+        width:36px;
+    }
+
+    .bikes{
+        width:64px;
+    }
+
+    .snapshot-col{
+        width:86px;
+        font-size:0.82em;
+    }
 }
 
 .loading{
     text-align:center;
+    cursor:default;
 }
 
 .zero-bike{
     background:#e0e0e0 !important;
     color:#777;
+}
+
+.zero-bike:hover{
+    background:#d5d5d5 !important;
 }
 
 .credit{
@@ -107,8 +316,25 @@ tr:nth-child(even){
 最終更新（データ基準）：
 <span id="updated">---</span>
 <br>
+直近記録（0分・30分目安）：
+<span id="snapshotUpdated">---</span>
+<br>
 総台数：
 <span id="totalBikes" class="total">---</span> 台
+<span id="totalDiff" class="total-diff"></span>
+</div>
+
+<div id="errorMsg" class="error-msg" hidden></div>
+
+<div class="map-card">
+    <div id="map" aria-label="有明エリアのバイクシェアポート地図"></div>
+    <div class="map-legend">
+        <span class="legend-item"><span class="legend-dot pin-high"></span>11台以上</span>
+        <span class="legend-item"><span class="legend-dot pin-mid-high"></span>6〜10台</span>
+        <span class="legend-item"><span class="legend-dot pin-mid"></span>3〜5台</span>
+        <span class="legend-item"><span class="legend-dot pin-low"></span>1〜2台</span>
+        <span class="legend-item"><span class="legend-dot pin-zero"></span>0台</span>
+    </div>
 </div>
 
 <table>
@@ -117,13 +343,14 @@ tr:nth-child(even){
 <tr>
     <th></th>
     <th>ポート名</th>
-    <th>台数</th>
+    <th>現在</th>
+    <th>直近 (差)</th>
 </tr>
 </thead>
 
 <tbody id="ranking">
 <tr>
-    <td colspan="3" class="loading">
+    <td colspan="4" class="loading">
         読み込み中...
     </td>
 </tr>
@@ -135,11 +362,14 @@ tr:nth-child(even){
 本アプリが利用する公共交通データは、公共交通オープンデータセンターにおいて提供されるものです。<br>
 データ提供元：株式会社ドコモ・バイクシェア / ライセンス：
 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a><br>
+地図データ：
+<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル（淡色地図）</a><br>
 データの正確性・完全性は保証されません。
 </footer>
 
 </div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 
 const STATION_INFO_URL =
@@ -148,7 +378,18 @@ const STATION_INFO_URL =
 const STATION_STATUS_URL =
 "https://api-public.odpt.org/api/v4/gbfs/docomo-cycle/station_status.json";
 
-/* 対象エリア判定 */
+const SNAPSHOT_URL = "./data/snapshot.json";
+const SNAPSHOT_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+/* 非表示にするポートの station_id（fetch-snapshot.mjs 側とも揃える） */
+
+const EXCLUDED_STATION_IDS = new Set([
+    "4936",
+    "10109",
+    "10434"
+].map(id => String(id).trim()));
+
+/* 対象エリア判定（fetch-snapshot.mjs 側とも揃える） */
 
 const BASE_LAT = 35.63097;
 const BASE_LON = 139.79318;
@@ -212,11 +453,248 @@ function getDistance(lat1, lon1, lat2, lon2){
     return R * c;
 }
 
+/* 日時・差分フォーマット */
+
+function parseTimestamp(value){
+    if(typeof value === "number"){
+        const d = new Date(value * 1000);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    if(typeof value === "string"){
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+}
+
+function formatDateTimeJst(value){
+    const d = parseTimestamp(value);
+    if(!d) return null;
+    return new Intl.DateTimeFormat("ja-JP", {
+        timeZone: "Asia/Tokyo",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).format(d);
+}
+
+function formatTimeOnlyJst(value){
+    const d = parseTimestamp(value);
+    if(!d) return null;
+    return new Intl.DateTimeFormat("ja-JP", {
+        timeZone: "Asia/Tokyo",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).format(d);
+}
+
+function formatDiffText(diff){
+    if(diff > 0) return `+${diff}`;
+    if(diff < 0) return `${diff}`;
+    return "±0";
+}
+
+function getDiffClass(diff){
+    if(diff > 0) return "diff-plus";
+    if(diff < 0) return "diff-minus";
+    return "diff-zero";
+}
+
+/* 地図初期化（地理院タイル・淡色地図） */
+
+const map = L.map("map", {
+    center: [BASE_LAT, BASE_LON],
+    zoom: 15,
+    minZoom: 5,
+    maxZoom: 18
+});
+
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">地理院タイル</a>',
+    minZoom: 5,
+    maxZoom: 18
+}).addTo(map);
+
 /* 状態管理 */
 
 let areaStationMap = null;
+let snapshotData = null;
+let lastSnapshotFetchAt = 0;
 let refreshTimeoutId = null;
 let isFetching = false;
+let hasFittedBounds = false;
+const markerMap = new Map();
+
+/* マーカー・ポップアップ生成 */
+
+function getZIndexOffset(bikes){
+    return bikes === 0 ? 0 : 100 + Math.min(bikes, 500);
+}
+
+function createBikeIcon(bikes){
+
+    const colorClass =
+        bikes >= 11 ? "pin-high" :
+        bikes >= 6  ? "pin-mid-high" :
+        bikes >= 3  ? "pin-mid" :
+        bikes >= 1  ? "pin-low" : "pin-zero";
+
+    return L.divIcon({
+        className: "bike-pin-wrapper",
+        html: `<div class="bike-pin ${colorClass}">${bikes}</div>`,
+        iconSize: [44, 30],
+        iconAnchor: [22, 15],
+        popupAnchor: [0, -16]
+    });
+}
+
+function createPopupContent(name, bikes, snapshotBikes, snapshotTimeText){
+
+    const container = document.createElement("div");
+    container.className = "popup-content";
+
+    const title = document.createElement("div");
+    title.className = "popup-title";
+    title.textContent = name;
+
+    const stats = document.createElement("div");
+    stats.className = "popup-stats";
+    stats.textContent = `貸出可能：${bikes} 台`;
+
+    container.append(title, stats);
+
+    if(typeof snapshotBikes === "number"){
+        const diff = bikes - snapshotBikes;
+        const snapRow = document.createElement("div");
+        snapRow.className = "popup-snapshot";
+
+        const label = snapshotTimeText ? `直近(${snapshotTimeText})` : "直近記録";
+        snapRow.append(`${label}：${snapshotBikes} 台（`);
+
+        const diffSpan = document.createElement("span");
+        diffSpan.className = getDiffClass(diff);
+        diffSpan.textContent = formatDiffText(diff);
+        snapRow.appendChild(diffSpan);
+
+        snapRow.append("）");
+        container.appendChild(snapRow);
+    }
+
+    return container;
+}
+
+function updateMarkers(stations, snapshotTimeText){
+
+    const seenIds = new Set();
+    const latLngs = [];
+
+    stations.forEach(row => {
+
+        seenIds.add(row.stationId);
+        latLngs.push([row.lat, row.lon]);
+
+        const existing = markerMap.get(row.stationId);
+
+        if(!existing){
+            const marker = L.marker([row.lat, row.lon], {
+                icon: createBikeIcon(row.bikes),
+                zIndexOffset: getZIndexOffset(row.bikes),
+                riseOnHover: true
+            })
+            .bindPopup(
+                createPopupContent(
+                    row.name,
+                    row.bikes,
+                    row.snapshotBikes,
+                    snapshotTimeText
+                )
+            )
+            .addTo(map);
+
+            markerMap.set(row.stationId, {
+                marker,
+                bikes: row.bikes,
+                name: row.name,
+                snapshotBikes: row.snapshotBikes,
+                snapshotTimeText
+            });
+        }else{
+            if(existing.bikes !== row.bikes){
+                existing.marker.setIcon(createBikeIcon(row.bikes));
+                existing.marker.setZIndexOffset(getZIndexOffset(row.bikes));
+            }
+            if(
+                existing.bikes !== row.bikes ||
+                existing.name !== row.name ||
+                existing.snapshotBikes !== row.snapshotBikes ||
+                existing.snapshotTimeText !== snapshotTimeText
+            ){
+                existing.marker.setPopupContent(
+                    createPopupContent(
+                        row.name,
+                        row.bikes,
+                        row.snapshotBikes,
+                        snapshotTimeText
+                    )
+                );
+            }
+            existing.bikes = row.bikes;
+            existing.name = row.name;
+            existing.snapshotBikes = row.snapshotBikes;
+            existing.snapshotTimeText = snapshotTimeText;
+        }
+    });
+
+    for(const [stationId, entry] of markerMap.entries()){
+        if(!seenIds.has(stationId)){
+            map.removeLayer(entry.marker);
+            markerMap.delete(stationId);
+        }
+    }
+
+    if(!hasFittedBounds && latLngs.length > 0){
+        map.fitBounds(latLngs, { padding: [30, 30], maxZoom: 16 });
+        hasFittedBounds = true;
+    }
+}
+
+/* スナップショット取得（失敗してもメイン表示は維持） */
+
+async function loadSnapshotIfNeeded(){
+
+    const now = Date.now();
+    if(
+        snapshotData !== null &&
+        now - lastSnapshotFetchAt < SNAPSHOT_REFRESH_INTERVAL_MS
+    ){
+        return;
+    }
+
+    try{
+        const res = await fetch(SNAPSHOT_URL, { cache: "no-store" });
+        if(!res.ok){
+            return;
+        }
+
+        const json = await res.json();
+        if(
+            typeof json?.bikes !== "object" ||
+            json.bikes === null ||
+            Array.isArray(json.bikes)
+        ){
+            return;
+        }
+
+        snapshotData = json;
+        lastSnapshotFetchAt = now;
+    }
+    catch(error){
+        console.warn("snapshot.json 取得スキップ:", error);
+    }
+}
 
 /* ポート情報取得（初回のみ） */
 
@@ -228,16 +706,29 @@ async function loadStationInfo(){
     }
 
     const infoJson = await infoRes.json();
-    const map = new Map();
+    if(!Array.isArray(infoJson?.data?.stations)){
+        throw new Error("station_information の形式が不正です");
+    }
+
+    const mapData = new Map();
 
     infoJson.data.stations.forEach(st => {
+        if(st.station_id == null){
+            return;
+        }
+
+        const stationId = String(st.station_id).trim();
+
         if(
             st.lat != null &&
             st.lon != null &&
-            coverage(st.lat, st.lon)
+            coverage(st.lat, st.lon) &&
+            !EXCLUDED_STATION_IDS.has(stationId)
         ){
-            map.set(st.station_id, {
-                name: st.name || st.station_id,
+            mapData.set(stationId, {
+                name: st.name || stationId,
+                lat: st.lat,
+                lon: st.lon,
                 distance: getDistance(
                     BASE_LAT,
                     BASE_LON,
@@ -248,10 +739,10 @@ async function loadStationInfo(){
         }
     });
 
-    areaStationMap = map;
+    areaStationMap = mapData;
 }
 
-/* ランキング取得 */
+/* ランキング・地図更新 */
 
 async function loadRanking(){
 
@@ -260,13 +751,15 @@ async function loadRanking(){
     }
 
     isFetching = true;
+    const errorEl = document.getElementById("errorMsg");
 
     try{
 
-        // 初回（または初回取得に失敗した場合）のみ station_information を取得
+        const initTasks = [loadSnapshotIfNeeded()];
         if(areaStationMap === null){
-            await loadStationInfo();
+            initTasks.push(loadStationInfo());
         }
+        await Promise.all(initTasks);
 
         const statusRes = await fetch(STATION_STATUS_URL);
         if(!statusRes.ok){
@@ -274,20 +767,44 @@ async function loadRanking(){
         }
 
         const statusJson = await statusRes.json();
+        if(!Array.isArray(statusJson?.data?.stations)){
+            throw new Error("station_status の形式が不正です");
+        }
+
+        const snapshotBikesMap = snapshotData?.bikes ?? null;
+        const snapshotRefTime =
+            snapshotData?.last_updated ?? snapshotData?.fetched_at ?? null;
+        const snapshotDateTimeText = formatDateTimeJst(snapshotRefTime);
+        const snapshotTimeText = formatTimeOnlyJst(snapshotRefTime);
 
         const areaStations = statusJson.data.stations
-            .filter(st => areaStationMap.has(st.station_id))
+            .filter(st =>
+                st.station_id != null &&
+                areaStationMap.has(String(st.station_id).trim())
+            )
             .map(st => {
-                const info = areaStationMap.get(st.station_id);
+                const stationId = String(st.station_id).trim();
+                const info = areaStationMap.get(stationId);
+                const bikes = typeof st.num_bikes_available === "number"
+                    ? st.num_bikes_available
+                    : 0;
+                const snapshotBikes =
+                    snapshotBikesMap &&
+                    Object.prototype.hasOwnProperty.call(snapshotBikesMap, stationId) &&
+                    typeof snapshotBikesMap[stationId] === "number"
+                        ? snapshotBikesMap[stationId]
+                        : null;
+
                 return {
-                    stationId: st.station_id,
+                    stationId,
                     name: info.name,
-                    bikes: st.num_bikes_available ?? 0,
+                    lat: info.lat,
+                    lon: info.lon,
+                    bikes,
+                    snapshotBikes,
                     distance: info.distance
                 };
-            })
-            // .filter(st => !st.name.includes("ビッグサイト"))
-            ;
+            });
 
         const totalBikes = areaStations.reduce(
             (sum, st) => sum + st.bikes,
@@ -296,9 +813,41 @@ async function loadRanking(){
 
         document.getElementById("totalBikes").textContent = totalBikes;
 
+        // 直近記録の表示と総台数の差（比較可能な全ポートが揃うとき表示）
+        const snapshotUpdatedEl = document.getElementById("snapshotUpdated");
+        const totalDiffEl = document.getElementById("totalDiff");
+
+        if(snapshotDateTimeText){
+            snapshotUpdatedEl.textContent = `${snapshotDateTimeText} 時点`;
+        }else{
+            snapshotUpdatedEl.textContent = "未取得";
+        }
+
+        const comparableStations = areaStations.filter(
+            st => typeof st.snapshotBikes === "number"
+        );
+
+        if(
+            areaStations.length > 0 &&
+            comparableStations.length === areaStations.length
+        ){
+            const prevTotal = comparableStations.reduce(
+                (sum, st) => sum + st.snapshotBikes,
+                0
+            );
+            const totalDiff = totalBikes - prevTotal;
+            totalDiffEl.className = `total-diff ${getDiffClass(totalDiff)}`;
+            totalDiffEl.textContent = `(直近比 ${formatDiffText(totalDiff)})`;
+        }else{
+            totalDiffEl.className = "total-diff";
+            totalDiffEl.textContent = "";
+        }
+
         const ranking = areaStations.sort(
             (a, b) => a.distance - b.distance
         );
+
+        updateMarkers(ranking, snapshotTimeText);
 
         const tbody = document.getElementById("ranking");
         const fragment = document.createDocumentFragment();
@@ -322,7 +871,35 @@ async function loadRanking(){
             bikesTd.className = "bikes";
             bikesTd.textContent = `${row.bikes} 台`;
 
-            tr.append(rankTd, nameTd, bikesTd);
+            const snapTd = document.createElement("td");
+            snapTd.className = "snapshot-col";
+            if(typeof row.snapshotBikes === "number"){
+                const diff = row.bikes - row.snapshotBikes;
+                snapTd.append(`${row.snapshotBikes} 台`);
+
+                const diffSpan = document.createElement("span");
+                diffSpan.className = `snapshot-diff ${getDiffClass(diff)}`;
+                diffSpan.textContent = formatDiffText(diff);
+                snapTd.appendChild(diffSpan);
+            }else{
+                snapTd.textContent = "---";
+            }
+
+            tr.append(rankTd, nameTd, bikesTd, snapTd);
+
+            tr.addEventListener("click", () => {
+                const entry = markerMap.get(row.stationId);
+                if(!entry){
+                    return;
+                }
+                document.getElementById("map").scrollIntoView({
+                    behavior: "smooth",
+                    block: "nearest"
+                });
+                map.setView([row.lat, row.lon], Math.max(map.getZoom(), 16));
+                entry.marker.openPopup();
+            });
+
             fragment.appendChild(tr);
         });
 
@@ -335,18 +912,27 @@ async function loadRanking(){
             document.getElementById("updated").textContent = "---";
         }
 
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+
     }
     catch(error){
 
         console.error(error);
 
-        document.getElementById("ranking").innerHTML = `
-            <tr>
-                <td colspan="3" class="loading">
-                    データ取得失敗
-                </td>
-            </tr>
-        `;
+        errorEl.textContent =
+            "データの取得に失敗しました。次回の更新で再試行します。";
+        errorEl.hidden = false;
+
+        if(markerMap.size === 0){
+            document.getElementById("ranking").innerHTML = `
+                <tr>
+                    <td colspan="4" class="loading">
+                        データ取得失敗
+                    </td>
+                </tr>
+            `;
+        }
     }
     finally{
         isFetching = false;
