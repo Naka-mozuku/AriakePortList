@@ -9,6 +9,18 @@ const STATION_STATUS_URL =
 
 const OUTPUT_PATH = path.join("data", "snapshot.json");
 
+/* 収集・表示する期間（日本時間 +09:00 で指定 / index.html 側とも揃える） */
+const ACTIVE_START = "2026-12-28T00:00:00+09:00";
+const ACTIVE_END   = "2026-12-31T23:59:59.999+09:00";
+
+const ACTIVE_START_MS = Date.parse(ACTIVE_START);
+const ACTIVE_END_MS = Date.parse(ACTIVE_END);
+
+function isWithinActivePeriod(now = new Date()) {
+  const nowMs = now.getTime();
+  return nowMs >= ACTIVE_START_MS && nowMs <= ACTIVE_END_MS;
+}
+
 /* index.html と同じ除外ID・対象エリアにする */
 const EXCLUDED_STATION_IDS = new Set(
   ["4936", "10109", "10434"].map((id) => String(id).trim())
@@ -50,6 +62,15 @@ async function fetchJson(url) {
 }
 
 async function main() {
+  const isManualRun = process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
+
+  if (!isManualRun && !isWithinActivePeriod()) {
+    console.log(
+      `Outside active period (${ACTIVE_START} - ${ACTIVE_END}). Skipping snapshot update.`
+    );
+    return;
+  }
+
   const [infoJson, statusJson] = await Promise.all([
     fetchJson(STATION_INFO_URL),
     fetchJson(STATION_STATUS_URL)
