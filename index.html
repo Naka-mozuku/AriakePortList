@@ -80,6 +80,20 @@ tr:nth-child(even){
     background:#e0e0e0 !important;
     color:#777;
 }
+
+.credit{
+    margin-top:24px;
+    padding-top:12px;
+    border-top:1px solid #ddd;
+    font-size:0.8em;
+    color:#666;
+    line-height:1.6;
+    text-align:center;
+}
+
+.credit a{
+    color:#666;
+}
 </style>
 </head>
 
@@ -90,7 +104,7 @@ tr:nth-child(even){
 <h1>🚲 バイクシェア 有明エリア台数</h1>
 
 <div class="info">
-最終更新：
+最終更新（データ基準）：
 <span id="updated">---</span>
 <br>
 総台数：
@@ -116,6 +130,13 @@ tr:nth-child(even){
 </tbody>
 
 </table>
+
+<footer class="credit">
+本アプリが利用する公共交通データは、公共交通オープンデータセンターにおいて提供されるものです。<br>
+データ提供元：株式会社ドコモ・バイクシェア / ライセンス：
+<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a><br>
+データの正確性・完全性は保証されません。
+</footer>
 
 </div>
 
@@ -191,184 +212,188 @@ function getDistance(lat1, lon1, lat2, lon2){
     return R * c;
 }
 
+/* 状態管理 */
+
+let areaStationMap = null;
+let refreshTimeoutId = null;
+let isFetching = false;
+
+/* ポート情報取得（初回のみ） */
+
+async function loadStationInfo(){
+
+    const infoRes = await fetch(STATION_INFO_URL);
+    if(!infoRes.ok){
+        throw new Error(`station_information 取得失敗: ${infoRes.status}`);
+    }
+
+    const infoJson = await infoRes.json();
+    const map = new Map();
+
+    infoJson.data.stations.forEach(st => {
+        if(
+            st.lat != null &&
+            st.lon != null &&
+            coverage(st.lat, st.lon)
+        ){
+            map.set(st.station_id, {
+                name: st.name || st.station_id,
+                distance: getDistance(
+                    BASE_LAT,
+                    BASE_LON,
+                    st.lat,
+                    st.lon
+                )
+            });
+        }
+    });
+
+    areaStationMap = map;
+}
+
 /* ランキング取得 */
 
 async function loadRanking(){
 
+    if(isFetching || document.visibilityState !== "visible"){
+        return;
+    }
+
+    isFetching = true;
+
     try{
 
-        const [infoRes,statusRes] =
-            await Promise.all([
-                fetch(STATION_INFO_URL),
-                fetch(STATION_STATUS_URL)
-            ]);
+        // 初回（または初回取得に失敗した場合）のみ station_information を取得
+        if(areaStationMap === null){
+            await loadStationInfo();
+        }
 
-        const infoJson =
-            await infoRes.json();
+        const statusRes = await fetch(STATION_STATUS_URL);
+        if(!statusRes.ok){
+            throw new Error(`station_status 取得失敗: ${statusRes.status}`);
+        }
 
-        const statusJson =
-            await statusRes.json();
+        const statusJson = await statusRes.json();
 
-        const stationMap = {};
+        const areaStations = statusJson.data.stations
+            .filter(st => areaStationMap.has(st.station_id))
+            .map(st => {
+                const info = areaStationMap.get(st.station_id);
+                return {
+                    stationId: st.station_id,
+                    name: info.name,
+                    bikes: st.num_bikes_available ?? 0,
+                    distance: info.distance
+                };
+            })
+            // .filter(st => !st.name.includes("ビッグサイト"))
+            ;
 
-        infoJson.data.stations.forEach(st => {
+        const totalBikes = areaStations.reduce(
+            (sum, st) => sum + st.bikes,
+            0
+        );
 
-            stationMap[st.station_id] = {
-                name : st.name,
-                lat  : st.lat,
-                lon  : st.lon
-            };
+        document.getElementById("totalBikes").textContent = totalBikes;
 
+        const ranking = areaStations.sort(
+            (a, b) => a.distance - b.distance
+        );
+
+        const tbody = document.getElementById("ranking");
+        const fragment = document.createDocumentFragment();
+
+        ranking.forEach((row, index) => {
+            const tr = document.createElement("tr");
+            if(row.bikes === 0){
+                tr.className = "zero-bike";
+            }
+
+            const rankTd = document.createElement("td");
+            rankTd.className = "rank";
+            rankTd.textContent = index + 1;
+
+            const nameTd = document.createElement("td");
+            const strong = document.createElement("strong");
+            strong.textContent = row.name;
+            nameTd.appendChild(strong);
+
+            const bikesTd = document.createElement("td");
+            bikesTd.className = "bikes";
+            bikesTd.textContent = `${row.bikes} 台`;
+
+            tr.append(rankTd, nameTd, bikesTd);
+            fragment.appendChild(tr);
         });
 
-        const areaStations =
+        tbody.replaceChildren(fragment);
 
-            statusJson.data.stations
-
-            .map(st => {
-
-                const info =
-                    stationMap[st.station_id];
-
-                return {
-                    stationId :
-                        st.station_id,
-
-                    name :
-                        info?.name ||
-                        st.station_id,
-
-                    lat :
-                        info?.lat,
-
-                    lon :
-                        info?.lon,
-
-                    bikes :
-                        st.num_bikes_available || 0,
-		
-		    distance : getDistance(
-			BASE_LAT,
-			BASE_LON,
-			info?.lat,
-			info?.lon
-		    )
-                };
-
-            })
-
-            .filter(st =>
-                st.lat &&
-                st.lon &&
-                coverage(
-                    st.lat,
-                    st.lon
-                ) //&&
-		//!st.name.includes("ビッグサイト")
-            );
-
-        const totalBikes =
-            areaStations.reduce(
-                (sum,st)=>
-                    sum + st.bikes,
-                0
-            );
-
-        document.getElementById(
-            "totalBikes"
-        ).textContent =
-            totalBikes;
-
-        const ranking =
-            areaStations.sort(
-                (a,b)=>
-                    a.distance - b.distance
-            );
-
-        document.getElementById(
-            "ranking"
-        ).innerHTML =
-
-            ranking.map(
-                (row,index)=>`
-
-<tr class="${
-    row.bikes === 0
-        ? "zero-bike"
-        : ""
-}">
-
-<td class="rank">
-${index + 1}
-</td>
-
-<td>
-    <strong>
-        ${row.name}
-    </strong>
-</td>
-
-<td class="bikes">
-${row.bikes} 台
-</td>
-
-</tr>
-
-`
-            ).join("");
-
-        document.getElementById(
-            "updated"
-        ).textContent =
-            new Date()
-            .toLocaleString(
-                "ja-JP"
-            );
+        if(typeof statusJson.last_updated === "number"){
+            document.getElementById("updated").textContent =
+                new Date(statusJson.last_updated * 1000).toLocaleString("ja-JP");
+        }else{
+            document.getElementById("updated").textContent = "---";
+        }
 
     }
     catch(error){
 
         console.error(error);
 
-        document.getElementById(
-            "ranking"
-        ).innerHTML =
-
-        `
-        <tr>
-            <td colspan="3">
-                データ取得失敗
-            </td>
-        </tr>
+        document.getElementById("ranking").innerHTML = `
+            <tr>
+                <td colspan="3" class="loading">
+                    データ取得失敗
+                </td>
+            </tr>
         `;
+    }
+    finally{
+        isFetching = false;
     }
 }
 
-/* 定期更新 */
+/* 定期更新（タブ表示中のみ・毎分00秒に同期） */
 
-function startMinuteRefresh(){
+function stopRefresh(){
+    if(refreshTimeoutId !== null){
+        clearTimeout(refreshTimeoutId);
+        refreshTimeoutId = null;
+    }
+}
+
+function scheduleNextRefresh(){
+
+    stopRefresh();
+
+    if(document.visibilityState !== "visible"){
+        return;
+    }
 
     const now = new Date();
-
     const waitMs =
         (60 - now.getSeconds()) * 1000
         - now.getMilliseconds();
 
-    setTimeout(() => {
-
-        loadRanking();
-
-        setInterval(
-            loadRanking,
-            60000
-        );
-
-    }, waitMs);
-
+    refreshTimeoutId = setTimeout(async () => {
+        await loadRanking();
+        scheduleNextRefresh();
+    }, Math.max(waitMs, 0));
 }
 
-loadRanking();
-startMinuteRefresh();
+document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "visible"){
+        loadRanking();
+        scheduleNextRefresh();
+    }else{
+        stopRefresh();
+    }
+});
+
+if(document.visibilityState === "visible"){
+    loadRanking();
+    scheduleNextRefresh();
+}
 
 </script>
 
